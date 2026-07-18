@@ -1,0 +1,9 @@
+# Maxfiy ma'lumotlar
+.env
+data/config.py
+database.sqlite
+
+# Tizim fayllari
+__pycache__/
+.vscode/
+venv/
