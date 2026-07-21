@@ -72,7 +72,7 @@ def get_main_menu():
     markup.row(KeyboardButton("✉️ Akkaunt Ochish"), KeyboardButton("♻️ Akkaunt O'zlashtirish"))
     markup.row(KeyboardButton("🕋 Bron Qilish"), KeyboardButton("❌ Bronni Bekor Qilish"))
     markup.row(KeyboardButton("🎫 QR Kodlarni Olish"), KeyboardButton("📊 Umumiy Baza"))
-    markup.row(KeyboardButton("📋 Guruhlar Ro'yxati"))
+    markup.row(KeyboardButton("📋 Guruhlar Ro'yxati"), KeyboardButton("🗑 Guruhni O'chirish"))
     markup.row(KeyboardButton("⚙️ Emulyatorlar Holati"), KeyboardButton("🛑 Jarayonni To'xtatish"))
     markup.row(KeyboardButton("👥 Menejerlar"), KeyboardButton("🔄 Qotib qolganlarni tiklash"))
     return markup

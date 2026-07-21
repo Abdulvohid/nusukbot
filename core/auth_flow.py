@@ -41,18 +41,19 @@ def launch_and_reach_register(device_id):
     if not started:
         print(f"[{device_id}] ⚠️ Tizim o'ziga xos oyna ochdi, davom etyapmiz...")
     
-    time.sleep(1.5)
+    time.sleep(0.4)
     
-    # TUZATILDI: "Login Or Register" degan matn ilovada ENDI YO'Q ekan -
-    # skrinshotingiz ekranda "Log In to Continue" ko'rsatilganini
-    # tasdiqladi. Eski kod aynan shu (endi mavjud bo'lmagan) matnni
-    # qidirib, har safar "10s ichida chiqmadi" xatosi bilan tugar edi.
-    # Endi to'g'ridan-to'g'ri "Register New Account"ni qidiramiz.
     print(f"[{device_id}] ⚡️ Boshlang'ich oynalar 'Snayper' usulida o'tkazilmoqda...")
-    for _ in range(6):
-        tap_bottom_right(device_id)
-        blind_tap_ratio(device_id, 0.5, 0.895)
-        time.sleep(0.4)
+    
+    # YANGILIK: Aqlli Tormoz (Radar) tizimi
+    for _ in range(8):
+        # Ekranda maqsadli yozuvlardan biri chiqsa, snayperni darhol to'xtatamiz
+        if check_text_exists(device_id, "Register New Account") or check_text_exists(device_id, "Log In to Continue"):
+            print(f"[{device_id}] 🛑 Asosiy oyna keldi! Snayper to'xtatildi.")
+            break
+            
+        tap_bottom_right(device_id) # Faqat 'Skip/Next' uchun o'ng burchak bosiladi
+        time.sleep(0.5)
 
     if not wait_and_click(device_id, "Register New Account", timeout=15):
         return False

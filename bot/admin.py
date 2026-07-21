@@ -22,8 +22,11 @@ from utils.adb_commands import get_connected_devices
 from core.app_actions import run_nusuk_registration, handle_post_registration
 from core.takeover_flow import prepare_takeover, complete_takeover
 from core.login_flow import login_to_nusuk
-from utils.database import build_global_excel_report, build_group_excel_report, get_groups_summary, DB_PATH, db_lock, normalize_firma_name
+from utils.database import build_global_excel_report, build_group_excel_report, get_groups_summary, DB_PATH, db_lock, normalize_firma_name, clear_group_data
 from data.config import ADB_PATH
+
+# YANGLIK: Arabcha millatni inglizchaga o'giruvchi funksiya chaqirildi
+from utils.excel_handler import _normalize_arabic_nationality
 
 ADMIN_IDS = [1228701120] 
 
@@ -146,7 +149,7 @@ def handle_text(message):
         "📥 Viza Qo'shish", "🔍 Viza Tekshirish (Saralash)", "✉️ Akkaunt Ochish", "♻️ Akkaunt O'zlashtirish",
         "🕋 Bron Qilish", "❌ Bronni Bekor Qilish", "🎫 QR Kodlarni Olish", "📋 Guruhlar Ro'yxati",
         "⚙️ Emulyatorlar Holati", "📊 Umumiy Baza", "👥 Menejerlar", "🛑 Jarayonni To'xtatish",
-        "🔄 Qotib qolganlarni tiklash"
+        "🔄 Qotib qolganlarni tiklash", "🗑 Guruhni O'chirish"
     ]
 
     if text in admin_commands and user_id not in ADMIN_IDS:
@@ -330,6 +333,22 @@ def handle_text(message):
             markup.add(InlineKeyboardButton(f"📥 {g_name} (Excel)", callback_data=f"excel|{g_name}"[:64]))
         safe_reply_to(message, "\n".join(lines), parse_mode="HTML", reply_markup=markup)
 
+    elif text == "🗑 Guruhni O'chirish":
+        groups = get_groups_summary()
+        if not groups:
+            safe_reply_to(message, "<i>Bazada guruhlar yo'q.</i>", parse_mode="HTML")
+            return
+        markup = InlineKeyboardMarkup(row_width=1)
+        for g_name in sorted(groups.keys()):
+            total = dict(groups[g_name]).get("total", 0)
+            markup.add(InlineKeyboardButton(f"🗑 {g_name} ({total} ta)", callback_data=f"delgrp|{g_name}"[:64]))
+        safe_reply_to(
+            message,
+            "🗑 <b>Qaysi guruhni butunlay o'chiramiz?</b>\n\n"
+            "⚠️ <i>O'chirishdan oldin avtomatik Excel zaxira nusxasi olinadi va sizga yuboriladi.</i>",
+            parse_mode="HTML", reply_markup=markup
+        )
+
     elif text == "🛑 Jarayonni To'xtatish":
         bot_state["is_running"] = False
         safe_reply_to(message, "🛑 Barcha emulyatorlarga <b>STOP</b> komandasi yuborildi.", parse_mode="HTML")
@@ -399,33 +418,42 @@ def handle_inline_groups(call):
         active_upload_groups[call.message.chat.id] = group_name
         safe_edit_message_text(f"✅ <b>Guruh tayyor: {group_name}</b>\n\n📁 Fayllarni tashlang!", call.message.chat.id, call.message.message_id, parse_mode="HTML")
         
-    elif action == "reg":
-        device_id = get_free_emulator()
-        if not device_id: return
-        bot_state["is_running"] = True
-        threading.Thread(target=auto_register_worker, args=(call.message.chat.id, group_name, device_id)).start()
-        
-    elif action == "take":
-        device_id = get_free_emulator()
-        if not device_id: return
-        bot_state["is_running"] = True
-        threading.Thread(target=auto_takeover_worker, args=(call.message.chat.id, group_name, device_id)).start()
-        
-    elif action == "book":
-        device_id = get_free_emulator()
-        if not device_id: return
-        safe_edit_message_text(f"🕋 <b>{group_name}</b> (Yakka) <b>{device_id}</b> da faollashtirildi!", call.message.chat.id, call.message.message_id, parse_mode="HTML")
-        bot_state["is_running"] = True
-        threading.Thread(target=auto_booking_worker, args=(call.message.chat.id, group_name, device_id)).start()
-        
-    elif action == "bookgrp":
-        device_id = get_free_emulator()
-        if not device_id:
+    elif action in ["reg", "take", "book", "bookgrp"]:
+        # YANGILIK: Barcha bo'sh emulyatorlarni yig'ib olib, baravariga ommaviy ishga tushiramiz!
+        free_devices = []
+        while True:
+            dev = get_free_emulator()
+            if dev: free_devices.append(dev)
+            else: break
+            
+        if not free_devices:
             safe_send_message(call.message.chat.id, "❌ Barcha emulyatorlar band! Iltimos kuting.")
             return
-        safe_edit_message_text(f"👥 <b>{group_name}</b> (Guruhli) <b>{device_id}</b> da faollashtirildi!", call.message.chat.id, call.message.message_id, parse_mode="HTML")
+            
         bot_state["is_running"] = True
-        threading.Thread(target=auto_group_booking_worker, args=(call.message.chat.id, group_name, device_id)).start()
+        
+        # Qaysi jarayon ketayotganini chiroyli yozib berish uchun
+        action_names = {"reg": "Akkaunt Ochish", "take": "O'zlashtirish", "book": "Yakka Bron", "bookgrp": "Guruhli Bron"}
+        safe_edit_message_text(
+            f"🚀 <b>{group_name}</b> guruhiga <b>{len(free_devices)} ta</b> emulyator bilan <i>{action_names[action]}</i> motorlari ishga tushdi!\n\n"
+            f"Qatnashmoqda: {', '.join(free_devices)}", 
+            call.message.chat.id, call.message.message_id, parse_mode="HTML"
+        )
+        
+        # Har bir bo'sh emulyator uchun alohida jarayon (thread) ochamiz
+        for device_id in free_devices:
+            if action == "reg":
+                threading.Thread(target=auto_register_worker, args=(call.message.chat.id, group_name, device_id)).start()
+            elif action == "take":
+                threading.Thread(target=auto_takeover_worker, args=(call.message.chat.id, group_name, device_id)).start()
+            elif action == "book":
+                threading.Thread(target=auto_booking_worker, args=(call.message.chat.id, group_name, device_id)).start()
+            elif action == "bookgrp":
+                threading.Thread(target=auto_group_booking_worker, args=(call.message.chat.id, group_name, device_id)).start()
+            
+            # Kompyuter protsessoriga og'irlik tushmasligi uchun 
+            # motorlarni bir vaqtda emas, 1.5 soniya ketma-ketlikda yondiramiz
+            time.sleep(1.5) 
         
     elif action == "excel":
         xlsx_path = build_group_excel_report(group_name)
@@ -433,6 +461,42 @@ def handle_inline_groups(call):
             with open(xlsx_path, 'rb') as f:
                 bot.send_document(call.message.chat.id, f)
             os.remove(xlsx_path)
+
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("delgrp|"))
+def handle_delete_group_confirm(call):
+    bot.answer_callback_query(call.id)
+    group_name = call.data.split("|", 1)[1]
+    markup = InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        InlineKeyboardButton("✅ Ha, o'chirish", callback_data=f"delgrpok|{group_name}"[:64]),
+        InlineKeyboardButton("❌ Bekor qilish", callback_data="delgrpno|x")
+    )
+    safe_edit_message_text(
+        f"⚠️ <b>'{group_name}'</b> guruhini BUTUNLAY o'chirish tasdiqlanaydimi?\n"
+        f"Bu amalni ORQAGA qaytarib bo'lmaydi (faqat zaxira Excel orqali tiklash mumkin).",
+        call.message.chat.id, call.message.message_id, parse_mode="HTML", reply_markup=markup
+    )
+
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith(("delgrpok|", "delgrpno|")))
+def handle_delete_group_final(call):
+    bot.answer_callback_query(call.id)
+    if call.data.startswith("delgrpno|"):
+        safe_edit_message_text("❌ Bekor qilindi, guruh o'chirilmadi.", call.message.chat.id, call.message.message_id)
+        return
+
+    group_name = call.data.split("|", 1)[1]
+    safe_edit_message_text(f"⏳ '{group_name}' o'chirilmoqda...", call.message.chat.id, call.message.message_id)
+
+    count, backup_path = clear_group_data(group_name, create_backup=True)
+
+    if backup_path:
+        with open(backup_path, 'rb') as f:
+            bot.send_document(call.message.chat.id, f, caption=f"💾 '{group_name}' zaxira nusxasi (o'chirishdan oldin)")
+        os.remove(backup_path)
+
+    safe_send_message(call.message.chat.id, f"✅ <b>'{group_name}'</b> guruhidan <b>{count} ta</b> yozuv butunlay o'chirildi.", parse_mode="HTML")
 
 # ==========================================
 # WORKER (ISCHI) FUNKSIYALAR - JONLI MONITOR BILAN
@@ -470,6 +534,10 @@ def auto_register_worker(chat_id, group_name, device_id):
                 break
                 
             visa_id, full_name, passport, nationality, visa_num, _, _, gender, _ = row
+            
+            # YANGLIK: Bazadagi arabcha millat nomini inglizchaga o'girish!
+            nationality = _normalize_arabic_nationality(nationality)
+            
             safe_name = str(full_name).replace("<", "").replace(">", "").replace("&", "")
             
             try:
@@ -553,6 +621,10 @@ def auto_takeover_worker(chat_id, group_name, device_id):
                 break
                 
             visa_id, full_name, passport, nationality, visa_num, _, _, gender, _ = row
+            
+            # YANGLIK: Bazadagi arabcha millat nomini inglizchaga o'girish!
+            nationality = _normalize_arabic_nationality(nationality)
+            
             safe_name = str(full_name).replace("<", "").replace(">", "").replace("&", "")
             
             try:

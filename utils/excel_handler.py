@@ -1,8 +1,66 @@
 # utils/excel_handler.py
+import re
 import sqlite3
 import pandas as pd
 
 from utils.database import DB_PATH, db_lock
+
+# Hajj/Umrah bilan bog'liq eng ko'p uchraydigan davlatlarning arabcha
+# nomlarini Nusuk kutgan inglizcha shaklga o'giruvchi lug'at. Agar bu yerda
+# topilmasa, qiymat O'ZGARTIRILMASDAN qaytariladi (masalan allaqachon
+# inglizcha bo'lsa, yoki lug'atda yo'q davlat bo'lsa).
+ARABIC_COUNTRY_MAP = {
+    "اليمن": "Yemen", "يمن": "Yemen",
+    "أوزبكستان": "Uzbekistan", "اوزبكستان": "Uzbekistan",
+    "دولة اليمن": "Yemen",  # <--- Sizning Exceldagi yangi so'z qo'shildi
+    "طاجيكستان": "Tajikistan",
+    "قيرغيزستان": "Kyrgyzstan", "قرغيزستان": "Kyrgyzstan",
+    "كازاخستان": "Kazakhstan",
+    "تركمانستان": "Turkmenistan",
+    "روسيا": "Russia",
+    "تركيا": "Turkey",
+    "مصر": "Egypt",
+    "السعودية": "Saudi Arabia", "المملكة العربية السعودية": "Saudi Arabia",
+    "باكستان": "Pakistan",
+    "الهند": "India",
+    "بنغلاديش": "Bangladesh",
+    "اندونيسيا": "Indonesia", "إندونيسيا": "Indonesia",
+    "ماليزيا": "Malaysia",
+    "الأردن": "Jordan", "الاردن": "Jordan",
+    "سوريا": "Syria",
+    "العراق": "Iraq",
+    "السودان": "Sudan",
+    "المغرب": "Morocco",
+    "الجزائر": "Algeria",
+    "تونس": "Tunisia",
+    "ليبيا": "Libya",
+    "فلسطين": "Palestine",
+    "لبنان": "Lebanon",
+    "أفغانستان": "Afghanistan", "افغانستان": "Afghanistan",
+}
+
+
+def _normalize_arabic_nationality(value: str) -> str:
+    """Arabcha davlat nomini (agar lug'atda bo'lsa) Nusuk kutgan inglizcha
+    shaklga o'giradi. TUZATILDI: shirkatlardan olingan Excel'larda millat
+    ko'pincha arabcha yoziladi (masalan "اليمن") - lekin Nusuk ilovasining
+    millat qidiruv ro'yxati inglizcha ko'rsatadi, shu sabab arabcha matn
+    hech qachon topilmay, "5s ichida chiqmadi" xatosi bilan ro'yxatdan
+    o'tish to'xtab qolardi."""
+    cleaned = (value or "").strip()
+    return ARABIC_COUNTRY_MAP.get(cleaned, value)
+
+
+_ARABIC_CHAR_RE = re.compile(r'[\u0600-\u06FF]')
+
+def _contains_arabic(text: str) -> bool:
+    """Matnda arabcha harf bor-yo'qligini tekshiradi (Unicode oralig'i orqali)."""
+    return bool(_ARABIC_CHAR_RE.search(text or ""))
+
+
+def _normalize(text) -> str:
+    return str(text).strip().lower()
+
 
 FIELD_RULES = {
     "passport": {
@@ -23,14 +81,6 @@ FIELD_RULES = {
         "positive": ["جنسية", "millat", "fuqarolik", "fuqaroligi", "nationality", "country",
                       "гражданств", "национальност"],
         "negative": ["وكيل", "agent", "агент"],
-        # TUZATILDI: ba'zi rasmiy hujjat-formatlarida (masalan "دولة
-        # الوكيل" - "Agent davlati") sayohatchining O'ZINING millatini
-        # bildiradi, kompaniya nomini emas - lekin "وكيل"/"agent" so'zi
-        # borligi uchun yuqoridagi "negative" qoidasi buni to'g'ridan-
-        # to'g'ri rad etib yuborardi. Shu sabab "دولة" (davlat/country,
-        # umumiyroq so'z) uchun ZAXIRA qidiruv qo'shildi - bu FAQAT
-        # yuqoridagi ANIQROQ kalit so'zlar bilan HECH NARSA topilmasa
-        # ishga tushadi.
         "fallback_positive": ["دولة"],
     },
     "gender": {
@@ -40,17 +90,10 @@ FIELD_RULES = {
 }
 
 
-def _normalize(text) -> str:
-    return str(text).strip().lower()
-
-
 def _find_column(columns_normalized, positive, negative, fallback_positive=None):
-    # 1-bosqich: aniq kalit so'z, "negative" so'zsiz
     for idx, col in enumerate(columns_normalized):
         if any(p in col for p in positive) and not any(n in col for n in negative):
             return idx
-    # 2-bosqich (ZAXIRA): umumiyroq kalit so'z - "negative" so'z bo'lsa
-    # ham qabul qilinadi, chunki hech narsa topilmaganidan ko'ra yaxshiroq.
     if fallback_positive:
         for idx, col in enumerate(columns_normalized):
             if any(p in col for p in fallback_positive):
@@ -199,12 +242,44 @@ def process_excel_file(file_path, group_name, chat_id=None):
 
         name = _clean_cell(row[n_col]) if n_col is not None else ""
         name = name or "Mijoz"
-        nationality = _clean_cell(row[nat_col]) if nat_col is not None else ""
+        nationality_raw = _clean_cell(row[nat_col]) if nat_col is not None else ""
+        nationality = _normalize_arabic_nationality(nationality_raw)
         gender = _classify_gender(_clean_cell(row[g_col])) if g_col is not None else "Noma'lum"
+
+        # TUZATILDI: agar ISM arabcha yozilgan bo'lsa (lotin transliteratsiyasi
+        # berilmagan bo'lsa), buni AVTOMATIK ro'yxatdan o'tish oqimiga
+        # yubormaymiz - chunki bot pasportdagi RASMIY lotin yozuvini
+        # TAXMIN qila olmaydi (masalan "محمد" -> Mohammed/Muhammad/Mohamed,
+        # qaysi biri pasportda ekanini bilib bo'lmaydi). Noto'g'ri taxmin
+        # qilinsa, akkaunt NOTO'G'RI ism bilan ochilib, real ziyoratchiga
+        # muammo tug'diradi - shu sabab bunday yozuvlar alohida "Lotin
+        # ismi kerak" holatida kutib turadi, avtomatik claim qilinmaydi,
+        # siz to'g'ri lotin ismini qo'lda kiritgach davom etadi.
+        needs_latin_name = _contains_arabic(name)
+
+        # YANGI TUZATISH: millat ham xuddi shu sabab bilan tekshiriladi.
+        # ARABIC_COUNTRY_MAP faqat ~24 ta eng ko'p uchraydigan davlatni
+        # qamrab oladi - agar Excel'dagi arabcha millat shu lug'atda
+        # bo'lmasa (masalan boshqa yozilish shakli), _normalize_arabic_
+        # nationality uni O'ZGARTIRMASDAN qaytaradi va arabcha matn
+        # bazaga shunday tushib qoladi. Bot esa keyinchalik shu matnni
+        # Nusuk ilovasiga ADB orqali yozishga urinadi - bu deyarli hech
+        # qachon ishlamaydi (arabcha Unicode "input text" orqali to'g'ri
+        # yuborilmaydi) va "5s ichida chiqmadi" xatosi bilan process
+        # to'xtab qoladi. Shu sabab bunday yozuvlar ham avtomatik claim'ga
+        # yuborilmasdan, alohida holatda kutib turadi.
+        needs_nationality_fix = _contains_arabic(nationality)
+
+        if needs_latin_name:
+            initial_status = 'Lotin ismi kerak'
+        elif needs_nationality_fix:
+            initial_status = 'Millat tarjimasi kerak'
+        else:
+            initial_status = 'Kutmoqda'
 
         rows_to_insert.append((
             str(chat_id) if chat_id else None,
-            passport, visa, name, nationality, gender, group_name, 1, 'Kutmoqda'
+            passport, visa, name, nationality, gender, group_name, 1, initial_status
         ))
 
         existing_passports.add(passport)
@@ -223,12 +298,26 @@ def process_excel_file(file_path, group_name, chat_id=None):
             conn.close()
 
     added = len(rows_to_insert)
+    needs_latin_count = sum(1 for r in rows_to_insert if r[8] == 'Lotin ismi kerak')
+    needs_nat_count = sum(1 for r in rows_to_insert if r[8] == 'Millat tarjimasi kerak')
     msg = f"✅ <b>{group_name}</b> guruhiga <b>{added} ta</b> viza qo'shildi."
     notes = []
     if skipped_missing:
         notes.append(f"⚠️ {skipped_missing} ta qator - pasport yoki viza bo'sh bo'lgani uchun o'tkazib yuborildi")
     if skipped_dup:
         notes.append(f"⚠️ {skipped_dup} ta qator - takroriy (bazada yoki faylning o'zida allaqachon bor) bo'lgani uchun o'tkazib yuborildi")
+    if needs_latin_count:
+        notes.append(
+            f"🔤 <b>{needs_latin_count} ta</b> yozuvda ism arabcha yozilgan - "
+            f"bular avtomatik ro'yxatdan o'tishga QATNASHMAYDI ('Lotin ismi kerak' "
+            f"holatida kutadi), toki ularga pasportdagi rasmiy lotin ismini qo'lda kiritmaguningizcha."
+        )
+    if needs_nat_count:
+        notes.append(
+            f"🌍 <b>{needs_nat_count} ta</b> yozuvda millat arabcha yozilgan va lug'atda topilmadi - "
+            f"bular ham avtomatik ro'yxatdan o'tishga QATNASHMAYDI ('Millat tarjimasi kerak' "
+            f"holatida kutadi), toki millatni qo'lda ingliz tilida (masalan \"Yemen\") kiritmaguningizcha."
+        )
     if notes:
         msg += "\n\n" + "\n".join(notes)
 

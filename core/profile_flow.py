@@ -3,7 +3,110 @@ import time
 from utils.adb_commands import adb_keyevent
 from core.ui_utils import wait_and_click, wait_for_text, click_by_text, type_text, check_text_exists
 
+# YANGILIK: Barcha davlatlar qisqartmalarini to'liq nomiga o'tkazadigan xalqaro lug'at
+COUNTRY_MAP = {
+    # Markaziy Osiyo va MDH
+    "UZB": "Uzbekistan",
+    "TJK": "Tajikistan",
+    "KGZ": "Kyrgyzstan",
+    "KAZ": "Kazakhstan",
+    "TKM": "Turkmenistan",
+    "RUS": "Russia",
+    "AZE": "Azerbaijan",
+    "ARM": "Armenia",
+    "GEO": "Georgia",
+    "BLR": "Belarus",
+    "UKR": "Ukraine",
+    "MDA": "Moldova",
+    
+    # Yaqin Sharq va Osiyo
+    "AFG": "Afghanistan",
+    "PAK": "Pakistan",
+    "IND": "India",
+    "BGD": "Bangladesh",
+    "LKA": "Sri Lanka",
+    "CHN": "China",
+    "JPN": "Japan",
+    "KOR": "South Korea",
+    "IDN": "Indonesia",
+    "MYS": "Malaysia",
+    "PHL": "Philippines",
+    "THA": "Thailand",
+    "VNM": "Vietnam",
+    "TUR": "Turkey",
+    "IRN": "Iran",
+    "IRQ": "Iraq",
+    "SAU": "Saudi Arabia",
+    "ARE": "United Arab Emirates",
+    "QAT": "Qatar",
+    "KWT": "Kuwait",
+    "OMN": "Oman",
+    "BHR": "Bahrain",
+    "YEM": "Yemen",
+    "SYR": "Syria",
+    "LBN": "Lebanon",
+    "JOR": "Jordan",
+    "ISR": "Israel",
+
+    # Yevropa
+    "GBR": "United Kingdom",
+    "FRA": "France",
+    "DEU": "Germany",
+    "ITA": "Italy",
+    "ESP": "Spain",
+    "PRT": "Portugal",
+    "NLD": "Netherlands",
+    "BEL": "Belgium",
+    "CHE": "Switzerland",
+    "AUT": "Austria",
+    "SWE": "Sweden",
+    "NOR": "Norway",
+    "DNK": "Denmark",
+    "FIN": "Finland",
+    "POL": "Poland",
+    "CZE": "Czechia",
+    "HUN": "Hungary",
+    "GRC": "Greece",
+    "ROU": "Romania",
+    "BGR": "Bulgaria",
+    "SRB": "Serbia",
+    "HRV": "Croatia",
+
+    # Afrika
+    "EGY": "Egypt",
+    "MAR": "Morocco",
+    "DZA": "Algeria",
+    "TUN": "Tunisia",
+    "LBY": "Libya",
+    "SDN": "Sudan",
+    "SOM": "Somalia",
+    "NGA": "Nigeria",
+    "ZAF": "South Africa",
+    "KEN": "Kenya",
+    "UGA": "Uganda",
+    "ETH": "Ethiopia",
+    "TZA": "Tanzania",
+    "GHA": "Ghana",
+    "SEN": "Senegal",
+
+    # Amerika va boshqalar
+    "USA": "United States",
+    "CAN": "Canada",
+    "MEX": "Mexico",
+    "BRA": "Brazil",
+    "ARG": "Argentina",
+    "COL": "Colombia",
+    "CHL": "Chile",
+    "PER": "Peru",
+    "VEN": "Venezuela",
+    "AUS": "Australia",
+    "NZL": "New Zealand"
+}
+
 def verify_and_complete_profile(device_id, otp_code, nationality, passport, visa_number):
+    # YANGILIK: Millatni lug'atdan tekshiramiz
+    mapped_nationality = COUNTRY_MAP.get(nationality.strip().upper(), nationality)
+
     type_text(device_id, otp_code)
     
     if wait_for_text(device_id, "Allow Nusuk", timeout=2):
@@ -19,9 +122,10 @@ def verify_and_complete_profile(device_id, otp_code, nationality, passport, visa
     if not wait_and_click(device_id, "Nationality", timeout=10): return False
     time.sleep(1)
     
-    type_text(device_id, nationality[:5]) 
+    # YANGILIK: Endi 'mapped_nationality' orqali to'liq ism yoziladi
+    type_text(device_id, mapped_nationality[:5]) 
     time.sleep(1)
-    if not wait_and_click(device_id, nationality, timeout=5): return False
+    if not wait_and_click(device_id, mapped_nationality, timeout=5): return False
     if not wait_and_click(device_id, "Confirm Selection", timeout=5): return False
     time.sleep(1)
     

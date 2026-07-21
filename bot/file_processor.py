@@ -171,11 +171,33 @@ def handle_files(message):
                             f"<i>Bu ziyoratchi bazada allaqachon mavjud bo'lgani uchun saqlanmadi.</i>",
                             parse_mode="HTML"
                         )
+                else:
+                    # TUZATILDI: avval bu holatda (pasport/viza umuman
+                    # topilmasa) HECH QANDAY xabar yuborilmasdi - "sokin"
+                    # (sababsiz) muvaffaqiyatsizlik bo'lib qolardi. Endi
+                    # NIMA topilgani (agar biror narsa topilgan bo'lsa
+                    # ham) aniq ko'rsatiladi - bu orqali sabab (rasm
+                    # sifati past, yoki format tanish emas) tezroq
+                    # aniqlanadi.
+                    safe_send_message(
+                        chat_id,
+                        f"❌ <b>Fayldan pasport/viza raqamini topa olmadim.</b>\n\n"
+                        f"🛂 Topilgan pasport: <code>{data['passport'] or '—'}</code>\n"
+                        f"💳 Topilgan viza: <code>{data['visa'] or '—'}</code>\n\n"
+                        f"<i>Fayl saqlanmadi. Sabab: rasm sifati past yoki hujjat "
+                        f"formati tanilmagan bo'lishi mumkin.</i>",
+                        parse_mode="HTML"
+                    )
 
                 try: bot.delete_message(chat_id, message.message_id)
                 except: pass
             except Exception as e:
                 print(f"Fayl o'qishda xato: {e}")
+                # TUZATILDI: eski kod bu yerda FAQAT konsolga (print)
+                # yozardi - bu FAQAT serverni ko'rayotgan odamga
+                # ko'rinadi, Telegram orqali sizga HECH NARSA yetib
+                # bormasdi. Endi sizga ham xabar boradi.
+                safe_send_message(chat_id, f"❌ Faylni qayta ishlashda kutilmagan xato yuz berdi:\n<code>{e}</code>", parse_mode="HTML")
             finally:
                 if temp_path and os.path.exists(temp_path):
                     os.remove(temp_path)

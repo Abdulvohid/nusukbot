@@ -1,31 +1,33 @@
-# main.py
 import sys
 import os
 import time
+import threading
 
 # Papkalarni to'g'ri tanish uchun yo'llarni ulaymiz
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'bot')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'utils')))
 
-# 1. Telegram obyektini "tg_bot" degan nom ostida chaqirib olamiz (papka bilan adashmasligi uchun)
+# Importlar
+from qr_watcher import qr_watcher_worker
 from bot.common import bot as tg_bot
 from utils.database import init_db
-
-# 2. Handlerlarni papka nomini aralashtirmasdan tortib olamiz
-from bot import file_processor
-from bot import admin
+from bot import file_processor, admin
 
 if __name__ == "__main__":
     init_db()  # Bazani tayyorlaymiz
     print("🤖 Zamzam Boshqaruv Markazi ishga tushdi!")
 
-    # KUCHAYTIRISH: agar polling tarmoq xatosi (masalan sizda oldin bo'lgan
-    # ConnectTimeout) yoki boshqa kutilmagan sabab bilan to'xtab qolsa,
-    # avvalgi kodda bot butunlay o'chib qolardi. Endi 5 soniyadan keyin
-    # o'zi qayta ulanishga harakat qiladi va cheksiz ishlab turadi.
+    # 1. QR Watcher monitoringini fon rejimida ishga tushiramiz
+    # daemon=True: bu jarayon bot yopilsa, u ham yopilishini ta'minlaydi
+    qr_thread = threading.Thread(target=qr_watcher_worker, daemon=True)
+    qr_thread.start()
+    print("👀 QR Watcher kuzatuvi ishga tushdi...")
+
+    # 2. Botning asosiy sikli (Polling)
     while True:
         try:
-            tg_bot.polling(none_stop=True)
+            print("🔄 Bot ishga tushirilmoqda...")
+            tg_bot.infinity_polling(none_stop=True)
         except Exception as e:
             print(f"⚠️ Botda xatolik yuz berdi: {e}")
             print("⏳ 5 soniyadan keyin qayta ulanishga harakat qilinadi...")

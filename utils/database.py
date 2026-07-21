@@ -27,6 +27,7 @@ REQUIRED_COLUMNS = {
     "is_confident": "INTEGER",
     "is_exported": "INTEGER DEFAULT 0",
     "nusuk_id": "TEXT",
+    "device_id": "TEXT",  # YANI: device_id qo'shildi
     "timestamp": "DATETIME DEFAULT CURRENT_TIMESTAMP",
 }
 
@@ -58,8 +59,10 @@ def init_db():
                         email TEXT,
                         password TEXT,
                         permit_time TEXT,
+                        device_id TEXT,  -- YANI: device_id qo'shildi
                         is_confident INTEGER,
                         is_exported INTEGER DEFAULT 0,
+                        nusuk_id TEXT,
                         timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
                     )''')
 
@@ -137,7 +140,7 @@ def build_global_excel_report(chat_id=None):
         c = conn.cursor()
         # YANGILIK: nusuk_id ustuni bazadan chaqirilmoqda
         c.execute('''SELECT group_name, name, nationality, passport, visa, gender, status, email, password, permit_time, nusuk_id 
-                     FROM visas ORDER BY id DESC''')
+                      FROM visas ORDER BY id DESC''')
         rows = c.fetchall()
         conn.close()
 
@@ -172,7 +175,7 @@ def get_groups_summary():
         conn = _get_connection()
         c = conn.cursor()
         c.execute('''SELECT group_name, status, COUNT(*) FROM visas
-                     GROUP BY group_name, status ORDER BY group_name''')
+                      GROUP BY group_name, status ORDER BY group_name''')
         rows = c.fetchall()
         conn.close()
 
@@ -190,7 +193,7 @@ def build_group_excel_report(group_name):
         c = conn.cursor()
         # YANGILIK: nusuk_id ustuni bazadan chaqirilmoqda
         c.execute('''SELECT group_name, name, nationality, passport, visa, gender, status, email, password, permit_time, nusuk_id 
-                     FROM visas WHERE group_name=? ORDER BY id DESC''', (group_name,))
+                      FROM visas WHERE group_name=? ORDER BY id DESC''', (group_name,))
         rows = c.fetchall()
         conn.close()
 
@@ -218,3 +221,24 @@ def build_group_excel_report(group_name):
     xlsx_path = f"Guruh_{safe_filename}_{uuid.uuid4().hex[:8]}.xlsx"
     wb.save(xlsx_path)
     return xlsx_path
+
+
+def clear_group_data(group_name, create_backup=True):
+    """Berilgan guruh (masalan 'Test') ma'lumotlarini bazadan butunlay
+    o'chiradi. XAVFSIZLIK: standart holatda, o'chirishdan OLDIN avtomatik
+    shu guruhning to'liq Excel zaxira nusxasini yaratadi - shunda
+    tasodifan kerakli ma'lumot butunlay yo'qolib ketmaydi."""
+    backup_path = None
+    if create_backup:
+        backup_path = build_group_excel_report(group_name)
+
+    with db_lock:
+        conn = _get_connection()
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) FROM visas WHERE group_name=?", (group_name,))
+        count = c.fetchone()[0]
+        c.execute("DELETE FROM visas WHERE group_name=?", (group_name,))
+        conn.commit()
+        conn.close()
+
+    return count, backup_path
